@@ -7,12 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Satnav">
-<meta name="theme-color" content="#00703c">
+<meta name="theme-color" content="#0077b6">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div id="map"></div>
@@ -22,52 +22,60 @@
   <div><strong id="turnDist"></strong><p id="turnText"></p></div>
 </div>
 <p id="toast" role="status" hidden></p>
-<button id="locate" class="round" aria-label="Centre on my location"><svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="6"/></svg></button>
+<div id="alert" role="alert" hidden>
+  <svg viewBox="0 0 24 24"><path d="M3 8h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 11l5-3v9l-5-3M8 17v4"/></svg>
+  <div><strong id="alertText"></strong><span id="alertDist"></span></div>
+</div>
+<div id="float">
+  <div id="speedo" aria-label="Your speed"><div id="now"><strong id="mph">0</strong><span>mph</span></div><div id="limit" hidden></div></div>
+  <button id="locate" class="round" aria-label="Centre on my location"><svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="6"/></svg></button>
+</div>
 
 <main id="plan">
-  <div id="tabs" role="tablist">
-    <button id="tab-route" role="tab" aria-selected="true" aria-controls="panel-route">Route</button>
-    <button id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings">Settings</button>
-  </div>
   <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
     <h2 id="vLabel">Vehicle</h2>
     <div id="vehicles" role="radiogroup" aria-labelledby="vLabel"></div>
     <label id="speedRow">Top speed <output id="speedOut"></output><input id="speed" type="range" step="1"></label>
     <label id="mwayRow"><input id="mway" type="checkbox" role="switch" aria-describedby="mwayNote"> <span>Avoid motorways<small id="mwayNote"></small></span></label>
     <label id="dualRow"><input id="dual" type="checkbox" role="switch"> Avoid dual carriageways</label>
+    <details id="homeBox"><summary>Home address</summary>
     <form id="homeForm" autocomplete="off">
-      <label for="home">Home address</label>
+      <label for="home" class="hide">Home address</label>
       <input id="home" type="search" placeholder="House number, street and town" enterkeyhint="search">
       <button class="go" type="submit" tabindex="-1">Search</button>
       <ul id="homeResults" class="results"></ul>
       <div id="homeBtns"><button id="homeHere" type="button">Use where I am now</button><button id="homeRemove" type="button" hidden>Remove</button></div>
-      <small>Saved only on this phone. A postcode alone gets you to the street, not the door.</small>
-    </form>
+      <small>Saved only on this phone. A postcode alone gets you to the street, not the door. Home shows up when you tap From or To.</small>
+    </form></details>
   </section>
   <section id="panel-route" role="tabpanel" aria-labelledby="tab-route">
-  <button id="summary"></button>
+  <div id="planTop"><button id="summary"></button><button id="cancel">Cancel</button></div>
   <form id="search" autocomplete="off">
-    <label for="from">From</label><input id="from" type="search" placeholder="My location" enterkeyhint="search">
-    <label for="to">To</label><input id="to" type="search" placeholder="Place, address or postcode" enterkeyhint="search">
+    <label for="from" class="planOnly">From</label><input id="from" class="planOnly" type="search" placeholder="My location" enterkeyhint="search">
+    <label for="to" class="planOnly">To</label><input id="to" type="search" placeholder="Where to?" aria-label="Where to?" enterkeyhint="search">
     <button class="go" type="submit" tabindex="-1">Search</button>
   </form>
-  <button id="goHome"></button>
   <ul id="results" class="results"></ul>
   <div id="routes"></div>
   <button id="start" hidden>Start</button>
   <details id="stepsBox" hidden><summary>Directions</summary><ol id="steps"></ol></details>
   </section>
+  <div id="tabs" role="tablist">
+    <button id="tab-route" role="tab" aria-selected="true" aria-controls="panel-route"><svg viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8z"/></svg>Route</button>
+    <button id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></svg>Settings</button>
+  </div>
 </main>
 
 <footer id="drive" hidden>
   <div><strong id="eta"></strong><span>arrival</span></div>
-  <div><strong id="left"></strong><span id="leftDist"></span></div>
-  <div><strong id="mph">–</strong><span>mph</span></div>
+  <div><strong id="left"></strong><span>to go</span></div>
+  <div><strong id="leftDist"></strong><span>distance</span></div>
   <button id="mute">Mute</button>
   <button id="stop">End</button>
 </footer>
 <script src="vendor/maplibre-gl.js"></script>
-<script src="routing.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="routing.js?v=4"></script>
+<script src="places.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

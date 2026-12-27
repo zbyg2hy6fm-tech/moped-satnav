@@ -1,8 +1,8 @@
 const R = Routing, $ = id => document.getElementById(id);
 const VALHALLA = 'https://valhalla1.openstreetmap.de/';
-const SEARCH = 'https://photon.komoot.io/api';
-// Backup search. Its rules forbid search-as-you-type, so it only runs when Search is pressed.
-const BACKUP = 'https://nominatim.openstreetmap.org/search';
+// Full address search. Its rules forbid search-as-you-type, so it only runs when asked for;
+// suggestions while typing come from places.js.
+const ADDRESSES = 'https://nominatim.openstreetmap.org/search';
 const POSTCODES = 'https://api.postcodes.io/postcodes/';
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -23,14 +23,17 @@ const mph = () => { const v = R.VEHICLES[S.vehicle]; return !v.fixed && S.speeds
 
 /* ---------- Map ---------- */
 const map = new maplibregl.Map({ container: 'map', style: STYLE, center: [-1.8, 53], zoom: 5.3, attributionControl: false });
-map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Routing: Valhalla / FOSSGIS · Search: Photon, Nominatim' }), 'top-left');
+map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Routing: Valhalla / FOSSGIS · Search: Nominatim, Overture Maps · Cameras: OpenStreetMap' }), 'top-left');
+// Show the map credits at first, then fold them into the (i) button.
+setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 6000);
 let mapReady = false;
 map.on('load', () => {
   mapReady = true;
   map.addSource('routes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const layer = (id, main, color, width) => map.addLayer({ id, type: 'line', source: 'routes', filter: ['==', ['get', 'main'], main],
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width } });
-  layer('alt', false, '#8a9aa8', 6); layer('mainEdge', true, '#0b3f8c', 11); layer('main', true, '#2f7df6', 7);
+  layer('alt', false, '#8fa3b5', 7); layer('mainEdge', true, '#ffffff', 14); layer('main', true, '#8b3dff', 9);
+  drawCameras();
   drawRoutes();
 });
 map.on('click', 'alt', e => { if (!S.driving) choose(e.features[0].properties.i); });
@@ -57,7 +60,7 @@ function fitRoute() {
   const r = S.routes[S.pick]; if (!r) return;
   const b = new maplibregl.LngLatBounds(); r.line.forEach(p => b.extend(p));
   const wide = innerWidth >= 760, sheet = $('plan').offsetHeight;
-  map.fitBounds(b, { padding: wide ? { left: 450, top: 60, right: 60, bottom: 60 } : { left: 40, right: 40, top: 80, bottom: Math.min(sheet, innerHeight * .68) + 30 }, bearing: 0, pitch: 0, duration: 600 });
+  map.fitBounds(b, { padding: wide ? { left: 450, top: 60, right: 60, bottom: 60 } : { left: 40, right: 40, top: 50, bottom: Math.min(sheet, innerHeight * .72) + 45 }, bearing: 0, pitch: 0, duration: 600 });
 }
 
 /* ---------- Messages and voice ---------- */
@@ -83,56 +86,134 @@ function onFix(p) {
   const c = p.coords, first = !S.me;
   if ($('toast').textContent.startsWith('Waiting for GPS')) $('toast').hidden = true;
   S.me = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: c.speed, heading: c.speed > 1.5 && c.heading >= 0 ? c.heading : null };
+  showSpeed(); checkLimit(); checkCameras();
   if (S.driving) return drive();
-  meMarker.setLngLat([S.me.lon, S.me.lat]).setRotation(0).addTo(map);
-  if (first) { if (!S.routes.length) map.jumpTo({ center: [S.me.lon, S.me.lat], zoom: 14 }); if (S.to && !S.from && !S.routes.length) getRoutes(); }
+  const moving = S.me.heading != null && S.me.speed > 2, at = [S.me.lon, S.me.lat];
+  document.body.classList.toggle('moving', moving);
+  meMarker.setLngLat(at).setRotation(moving ? S.me.heading : 0).addTo(map);
+  if (moving) keepAwake();
+  if (first && !S.routes.length) map.jumpTo({ center: at, zoom: 15 });
+  else if (S.follow && !document.body.classList.contains('planning')) map.easeTo({ center: at, duration: 900, easing: t => t, ...(moving && { bearing: S.me.heading, pitch: 45, zoom: 16.2 }) });
+  if (first && S.to && !S.from && !S.routes.length) getRoutes();
 }
 $('locate').onclick = () => { S.follow = true; startWatch(); if (S.me) { if (S.driving) drive(); else map.easeTo({ center: [S.me.lon, S.me.lat], zoom: 15, bearing: 0, pitch: 0 }); } };
 
+/* ---------- Speed and speed limit ---------- */
+let limit = 0;
+function showSpeed() {
+  const v = S.me.speed > 0 ? Math.round(S.me.speed * 2.23694) : 0;
+  $('mph').textContent = v; $('speedo').classList.toggle('over', limit > 0 && v > limit + 1);
+}
+function setLimit(n) { limit = n; $('limit').hidden = !n; $('limit').textContent = n || ''; showSpeed(); }
+let asked = null, asking = false;
+// On a route the limits are already known. Otherwise look up the road you're on, only after moving.
+async function checkLimit() {
+  const me = S.me, now = Date.now();
+  if (S.driving && S.along != null && S.offCount === 0) return setLimit(R.limitAt(S.routes[S.pick], S.along));
+  if (asking || me.acc > 50 || document.hidden) return;
+  if (asked && (now - asked.t < 5000 || R.dist([asked.lon, asked.lat], [me.lon, me.lat]) < 50)) return;
+  asking = true; asked = { t: now, lat: me.lat, lon: me.lon };
+  try {
+    const q = { locations: [{ lat: me.lat, lon: me.lon }], costing: 'auto', verbose: true };
+    const r = await fetch(VALHALLA + 'locate?json=' + encodeURIComponent(JSON.stringify(q)), { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw 0;
+    const turn = e => me.heading == null || e.heading == null ? 0 : Math.abs((e.heading - me.heading + 540) % 360 - 180);
+    const best = ((await r.json())[0].edges || []).filter(e => e.distance < 30 && turn(e) < 50).sort((a, b) => a.distance + turn(a) / 4 - b.distance - turn(b) / 4)[0];
+    const kph = best?.edge_info?.speed_limit;
+    if (!S.driving) setLimit(typeof kph === 'number' && kph > 0 && kph < 150 ? Math.round(kph / R.MPH / 5) * 5 : 0);
+  } catch { if (!S.driving) setLimit(0); } // better blank than wrong
+  finally { asking = false; }
+}
+
+/* ---------- Speed cameras (fixed ones, from OpenStreetMap) ---------- */
+let cameras = [], warned = {};
+fetch('places/cameras.json').then(r => r.json()).then(l => { cameras = l.map(([lat, lon, mph], id) => ({ id, lat, lon, mph })); drawCameras(); S.routes.forEach(findRouteCameras); }).catch(() => {});
+function drawCameras() {
+  if (!mapReady || !cameras.length || map.getSource('cameras')) return;
+  const c = document.createElement('canvas'); c.width = c.height = 72; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(36, 36, 35, 0, 7); g.fill(); g.fillStyle = '#d62828'; g.beginPath(); g.arc(36, 36, 30, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(17, 27, 26, 18, 4); g.fill(); g.beginPath(); g.moveTo(45, 34); g.lineTo(56, 28); g.lineTo(56, 44); g.lineTo(45, 38); g.fill();
+  map.addImage('camera', g.getImageData(0, 0, 72, 72), { pixelRatio: 2 });
+  map.addSource('cameras', { type: 'geojson', data: { type: 'FeatureCollection', features: cameras.map(k => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [k.lon, k.lat] } })) } });
+  map.addLayer({ id: 'cameras', type: 'symbol', source: 'cameras', minzoom: 10, layout: { 'icon-image': 'camera', 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .45, 15, 1], 'icon-allow-overlap': true } });
+}
+function findRouteCameras(r) {
+  if (!r || r.cameras && r.cameras.from === cameras) return;
+  const xs = r.line.map(p => p[0]), ys = r.line.map(p => p[1]), lim = (a, f) => a.reduce((m, v) => f(m, v)), pad = .001;
+  const x0 = lim(xs, Math.min) - pad, x1 = lim(xs, Math.max) + pad, y0 = lim(ys, Math.min) - pad, y1 = lim(ys, Math.max) + pad;
+  r.cameras = cameras.filter(k => k.lon > x0 && k.lon < x1 && k.lat > y0 && k.lat < y1).map(k => ({ ...k, ...R.snap(r, [k.lon, k.lat]) })).filter(k => k.off < 25);
+  r.cameras.from = cameras;
+}
+function checkCameras() {
+  const me = S.me, v = Math.max(me.speed || 0, 0), reach = Math.max(300, v * 20);
+  let best = null;
+  if (S.driving && S.along != null) {
+    for (const k of S.routes[S.pick].cameras || []) { const d = k.along - S.along; if (d > -15 && d < reach && (!best || d < best.d)) best = { ...k, d }; }
+  } else if (me.heading != null) {
+    for (const k of cameras) {
+      if (Math.abs(k.lat - me.lat) > .01 || Math.abs(k.lon - me.lon) > .02) continue;
+      const a = [me.lon, me.lat], b = [k.lon, k.lat], d = R.dist(a, b), t = (R.bearing(a, b) - me.heading) * Math.PI / 180;
+      if (Math.cos(t) > 0 && d < reach && Math.abs(Math.sin(t) * d) < 35 && (!best || d < best.d)) best = { ...k, d };
+    }
+  }
+  $('alert').hidden = !best; if (!best) return;
+  $('alertText').textContent = 'Speed camera ahead'; $('alertDist').textContent = R.fmtDist(Math.max(0, best.d)) + (best.mph ? ` · ${best.mph} mph limit` : '');
+  if (!(Date.now() - warned[best.id] < 120000)) { warned[best.id] = Date.now(); say(`Speed camera ahead.${best.mph ? ` ${best.mph} limit.` : ''}`); }
+}
+
 /* ---------- Search ---------- */
 let searchTimer, searchNo = 0, active = 'to';
-function photonPlace(f) {
-  const p = f.properties, [lon, lat] = f.geometry.coordinates;
-  const road = [p.housenumber, p.street].filter(Boolean).join(' ');
-  const name = p.name || road || p.city || 'Unnamed place';
-  const detail = [...new Set([p.name ? road : '', p.district, p.city, p.county, p.postcode])].filter(x => x && x !== name).join(', ');
-  return { name, detail, lat, lon };
-}
 const PC = /^\s*([a-z]{1,2}\d[a-z\d]?)\s*(\d[a-z]{2})\s*$/i;
-async function find(q, pressed) {
-  const m = q.match(PC);
-  if (m) {
-    const r = await fetch(POSTCODES + encodeURIComponent(m[1] + m[2])).catch(() => null);
-    if (r && r.ok) { const p = (await r.json()).result; if (p.latitude != null) return [{ name: p.postcode, detail: [p.parish, p.admin_district].filter(Boolean).join(', '), lat: p.latitude, lon: p.longitude }]; }
-  }
-  const near = S.me || (map.getZoom() > 8 ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null);
-  const u = new URLSearchParams({ q, limit: 6, lang: 'en' });
-  // Rounded so the search service gets the rough area, not an exact position.
-  if (near) { u.set('lat', near.lat.toFixed(2)); u.set('lon', near.lon.toFixed(2)); }
-  try {
-    const r = await fetch(SEARCH + '?' + u, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw 0;
-    return (await r.json()).features.map(photonPlace);
-  } catch (e) { if (!pressed) throw e; }
-  const b = new URLSearchParams({ q, format: 'jsonv2', limit: 6, 'accept-language': 'en' });
-  if (near) b.set('viewbox', [near.lon - .5, near.lat + .3, near.lon + .5, near.lat - .3].map(n => n.toFixed(2)).join());
-  const r = await fetch(BACKUP + '?' + b); if (!r.ok) throw 0;
-  return (await r.json()).map(p => { const [first, ...rest] = p.display_name.split(', '); return { name: p.name || first, detail: rest.join(', '), lat: +p.lat, lon: +p.lon }; });
+const here = () => S.me || (map.getZoom() > 8 ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null);
+async function postcode(q) {
+  const m = q.match(PC); if (!m) return null;
+  const r = await fetch(POSTCODES + encodeURIComponent(m[1] + m[2])).catch(() => null);
+  if (!r || !r.ok) return null;
+  const p = (await r.json()).result;
+  return p.latitude == null ? null : [{ name: p.postcode, detail: [p.parish, p.admin_district].filter(Boolean).join(', '), lat: p.latitude, lon: p.longitude }];
 }
+// Full address search, house numbers included. Only runs when asked for.
+async function fullSearch(q) {
+  const near = here(), b = new URLSearchParams({ q, format: 'jsonv2', limit: 6, 'accept-language': 'en' });
+  // Rounded so the search service gets the rough area, not an exact position.
+  if (near) b.set('viewbox', [near.lon - .5, near.lat + .3, near.lon + .5, near.lat - .3].map(n => n.toFixed(2)).join());
+  const r = await fetch(ADDRESSES + '?' + b); if (!r.ok) throw 0;
+  return (await r.json()).map(p => {
+    let [first, ...rest] = p.display_name.split(', ');
+    if (/^\d+[a-z]?$/i.test(first)) first += ' ' + rest.shift();
+    return { name: p.name || first, detail: rest.join(', '), lat: +p.lat, lon: +p.lon };
+  });
+}
+const miles = p => { const h = here(); return h ? R.fmtDist(R.dist([h.lon, h.lat], [p.lon, p.lat])) : ''; };
 function showPlaces(list, empty) {
   const box = $(active === 'home' ? 'homeResults' : 'results');
-  box.replaceChildren(...list.map(p => { const li = el('li'), b = el('button', p.name); b.type = 'button'; if (p.detail) b.append(el('small', p.detail)); b.onclick = () => setPlace(active, p); li.append(b); return li; }));
+  box.replaceChildren(...list.map(p => { const li = el('li'), b = el('button', p.name); b.dataset.name = p.name; b.type = 'button'; b.append(el('span', miles(p), 'far')); if (p.detail) b.append(el('small', p.detail)); b.onclick = () => setPlace(active, p); li.append(b); return li; }));
   if (!list.length && empty) box.append(el('li', empty));
 }
 const suggestions = () => S.home ? [S.home, ...S.recent] : S.recent;
+// Home only appears here, while choosing a place.
+const homeMatches = q => S.home && active !== 'home' && ('home'.startsWith(q) || Places.norm(S.home.detail).startsWith(q)) ? [S.home] : [];
 async function runSearch(pressed) {
   const q = $(active).value.trim(), no = ++searchNo;
-  if (q.length < 3) return showPlaces(q || active === 'home' ? [] : suggestions());
-  try { const list = await find(q, pressed); if (no === searchNo) showPlaces(list, 'Nothing found. Try adding the town.'); }
-  catch { if (no === searchNo) showPlaces([], pressed ? 'Search isn’t available. Check your signal.' : 'Press Search on the keyboard to look this up.'); }
+  if (q.length < 2) return showPlaces(q || active === 'home' ? [] : suggestions());
+  try {
+    let list = await postcode(q);
+    if (!list) list = pressed ? await fullSearch(q) : [...homeMatches(Places.norm(q)), ...await Places.suggest(q, here())];
+    if (no !== searchNo) return;
+    showPlaces(list, pressed ? 'Nothing found. Try adding the town.' : '');
+    if (!pressed) offerFullSearch(q);
+  } catch {
+    if (no !== searchNo) return;
+    showPlaces([], pressed ? 'Search isn’t available. Check your signal.' : ''); if (!pressed) offerFullSearch(q);
+  }
+}
+function offerFullSearch(q) {
+  const li = el('li'), b = el('button', `Search all addresses for “${q}”`, 'more'); b.type = 'button';
+  b.onclick = () => runSearch(true); li.append(b); $(active === 'home' ? 'homeResults' : 'results').append(li);
 }
 for (const id of ['from', 'to']) {
-  $(id).onfocus = () => { active = id; clearRoutes(); $(id).select(); showPlaces(suggestions()); if (!S.me) startWatch(); };
-  $(id).oninput = () => { S[id] = null; clearTimeout(searchTimer); searchNo++; searchTimer = setTimeout(() => runSearch(), 350); };
+  $(id).onfocus = () => { document.body.classList.add('planning'); active = id; clearRoutes(); $(id).select(); showPlaces(suggestions()); Places.warm(here()); if (!S.me) startWatch(); };
+  $(id).oninput = () => { S[id] = null; clearTimeout(searchTimer); searchNo++; searchTimer = setTimeout(() => runSearch(), 120); };
 }
 $('search').onsubmit = async e => {
   e.preventDefault(); clearTimeout(searchTimer);
@@ -141,6 +222,7 @@ $('search').onsubmit = async e => {
 };
 function setPlace(id, p) {
   if (id === 'home') return saveHome(p);
+  document.body.classList.add('planning');
   active = id;
   S[id] = p; $(id).value = p.name; showPlaces([]); searchNo++; clearTimeout(searchTimer); document.activeElement.blur();
   if (p.name !== 'Dropped pin' && p.name !== 'Home') { S.recent = [p, ...S.recent.filter(x => x.name !== p.name || x.detail !== p.detail)].slice(0, 5); store.set('recent', S.recent); }
@@ -148,6 +230,13 @@ function setPlace(id, p) {
   if (id === 'to') toMarker.setLngLat([p.lon, p.lat]).addTo(map);
   getRoutes();
 }
+
+function cancelPlan() {
+  document.body.classList.remove('planning'); S.from = S.to = null; $('from').value = $('to').value = '';
+  searchNo++; clearTimeout(searchTimer); clearRoutes(); showPlaces([]); toMarker.remove(); S.follow = true;
+  if (S.me) map.easeTo({ center: [S.me.lon, S.me.lat], zoom: 15, bearing: 0, pitch: 0 });
+}
+$('cancel').onclick = cancelPlan;
 
 /* ---------- Home: kept on this phone only ---------- */
 function saveHome(p) {
@@ -157,14 +246,12 @@ function saveHome(p) {
 }
 function drawHome() {
   $('home').value = S.home ? S.home.detail : ''; $('homeRemove').hidden = !S.home;
-  $('goHome').textContent = S.home ? 'Go home' : 'Add home address';
 }
-$('home').onfocus = () => { active = 'home'; $('home').select(); };
-$('home').oninput = () => { clearTimeout(searchTimer); searchNo++; searchTimer = setTimeout(() => runSearch(), 350); };
+$('home').onfocus = () => { active = 'home'; Places.warm(here()); $('home').select(); };
+$('home').oninput = () => { clearTimeout(searchTimer); searchNo++; searchTimer = setTimeout(() => runSearch(), 120); };
 $('homeForm').onsubmit = e => { e.preventDefault(); clearTimeout(searchTimer); active = 'home'; if ($('home').value.trim() && $('home').value !== S.home?.detail) runSearch(true); };
 $('homeRemove').onclick = () => saveHome(null);
 $('homeHere').onclick = () => { if (!S.me) { startWatch(); return toast('Still finding your location. Try again in a moment.'); } saveHome({ name: 'Saved from my location', detail: '', lat: S.me.lat, lon: S.me.lon }); };
-$('goHome').onclick = () => { if (S.home) setPlace('to', S.home); else { showTab('settings'); $('home').focus(); } };
 
 /* ---------- Routes ---------- */
 const DUAL_OK = 100; // metres: shorter than this counts as none
@@ -209,12 +296,15 @@ async function addTimes(route, req, signal) {
     for (const piece of R.pieces(route)) {
       const body = JSON.stringify(R.traceRequest(piece, req.costing, req.costing_options));
       const ask = () => fetch(VALHALLA + 'trace_attributes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal });
-      let r = await ask();
-      if (r.status === 429) { await new Promise(ok => setTimeout(ok, 1500)); r = await ask(); }
-      if (!r.ok) throw 0;
+      let r = null;
+      for (let n = 0; n < 3 && !r?.ok; n++) { // busy or dropped: wait a little and try again
+        if (n) await new Promise(ok => setTimeout(ok, 1200 * n));
+        r = await ask().catch(e => { if (signal.aborted) throw e; return null; });
+      }
+      if (!r?.ok) throw 0;
       for (const e of (await r.json()).edges) edges.push({ ...e, begin: e.begin_shape_index + piece.from, end: e.end_shape_index + piece.from });
     }
-    R.findDual(route, edges);
+    R.findDual(route, edges); R.setLimits(route, edges);
     R.setTimes(route, edges, top);
   } catch { route.rough = true; }
 }
@@ -238,7 +328,7 @@ async function getRoutes() {
 }
 const clock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 function choose(i) {
-  S.pick = +i;
+  S.pick = +i; findRouteCameras(S.routes[S.pick]);
   $('routes').replaceChildren(...S.routes.map((r, n) => {
     const b = el('button', null, 'route'), a = el('span'), c = el('span'); b.setAttribute('aria-pressed', n === S.pick);
     a.append(el('strong', R.fmtTime(r.time)), el('small', r.via ? 'via ' + r.via : ''));
@@ -255,6 +345,7 @@ function choose(i) {
 /* ---------- Tabs and settings ---------- */
 let stale = false;
 function showTab(name) {
+  document.body.classList.toggle('settings', name === 'settings');
   for (const t of ['route', 'settings']) { $('tab-' + t).setAttribute('aria-selected', t === name); $('panel-' + t).hidden = t !== name; }
   $('plan').scrollTop = 0;
   if (active === 'home') { showPlaces([]); searchNo++; clearTimeout(searchTimer); active = 'to'; }
@@ -284,9 +375,9 @@ $('dual').onchange = () => { S.noDual = $('dual').checked; store.set('noDual', S
 /* ---------- Driving ---------- */
 let wake = null;
 async function keepAwake() {
-  if (!S.driving || document.hidden) return;
+  if (document.hidden || wake && !wake.released || !S.driving && !document.body.classList.contains('moving')) return;
   try { wake = await navigator.wakeLock.request('screen'); }
-  catch { toast('Your phone may lock itself. Set Auto-Lock to Never while you ride.', 9000); }
+  catch { if (S.driving) toast('Your phone may lock itself. Set Auto-Lock to Never while you ride.', 9000); }
 }
 document.addEventListener('visibilitychange', keepAwake);
 
@@ -299,7 +390,7 @@ $('start').onclick = () => {
   startWatch(); keepAwake(); drawRoutes(); if (S.me) drive();
 };
 function stop() {
-  S.driving = false; document.body.classList.remove('driving'); $('plan').hidden = false; $('banner').hidden = $('drive').hidden = true;
+  S.driving = false; document.body.classList.remove('driving'); $('alert').hidden = true; $('plan').hidden = false; $('banner').hidden = $('drive').hidden = true;
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   wake?.release().catch(() => {}); wake = null; meMarker.setRotation(0); drawRoutes(); fitRoute();
 }
@@ -324,14 +415,13 @@ function drive() {
   const sn = R.snap(route, pos, S.along), off = sn.off > Math.max(45, Math.min(me.acc || 0, 100) * 1.5);
   const at = off ? pos : sn.point, dir = off ? (me.heading ?? map.getBearing()) : sn.bearing;
   meMarker.setLngLat(at).setRotation(dir).addTo(map);
-  if (S.follow) map.easeTo({ center: at, zoom: 16.5, pitch: 50, bearing: dir, offset: [0, innerHeight * .16], duration: 900, easing: t => t });
-  $('mph').textContent = me.speed == null || me.speed < 0 ? '–' : Math.round(me.speed * 2.23694);
+  if (S.follow) map.easeTo({ center: at, zoom: 16.8, pitch: 55, bearing: dir, offset: [0, innerHeight * .18], duration: 900, easing: t => t });
 
   if (off) { if (++S.offCount >= 3) reroute(); return; }
   S.offCount = 0; S.along = sn.along;
   const p = R.progress(route, sn.along), next = route.steps[p.next];
   $('eta').textContent = clock(p.time); $('left').textContent = R.fmtTime(p.time); $('leftDist').textContent = R.fmtDist(p.left);
-  if (p.left < 30) { say('You have arrived.', true); stop(); clearRoutes(); toast('You have arrived.'); return; }
+  if (p.left < 30) { say('You have arrived.', true); stop(); cancelPlan(); toast('You have arrived.'); return; }
   $('turnDist').textContent = R.fmtDist(p.toNext); $('turnText').textContent = next.text; turnIcon(next);
 
   // Prompts are timed in seconds, so they come at the right moment at any speed.
@@ -348,4 +438,8 @@ async function reroute() {
   } catch (e) { if (S.driving) toast(errorText(e)); }
 }
 
-drawSettings(); drawHome(); showPlaces(S.recent); startWatch();
+// Keeps the speed and location buttons sitting just above whatever is at the bottom.
+const sheetSize = new ResizeObserver(() => document.documentElement.style.setProperty('--sheet', Math.max($('plan').offsetHeight, $('drive').offsetHeight) + 'px'));
+sheetSize.observe($('plan')); sheetSize.observe($('drive'));
+
+drawSettings(); drawHome(); startWatch();

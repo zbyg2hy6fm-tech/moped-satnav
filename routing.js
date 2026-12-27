@@ -120,6 +120,11 @@
     }
     flush();
   }
+  // Speed limits along the route, in mph; 0 where the map doesn't know.
+  function setLimits(route, edges) {
+    route.limits = edges.map(e => ({ to: route.cum[e.end], mph: typeof e.speed_limit === 'number' && e.speed_limit < 100 ? Math.round(e.speed_limit / 5) * 5 : 0 }));
+  }
+  const limitAt = (route, along) => (route.limits || []).find(l => along < l.to)?.mph || 0;
   // Up to n points spread evenly through the list.
   const spread = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.floor(i * a.length / n)]);
 
@@ -200,6 +205,6 @@
     return m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + m % 60 + ' min' : '');
   }
 
-  const api = { MPH, VEHICLES, buildRequest, pieces, traceRequest, findDual, spread, setTimes, decode, dist, bearing, parseTrip, parseResponse, snap, progress, fmtDist, sayDist, fmtTime };
+  const api = { MPH, VEHICLES, buildRequest, pieces, traceRequest, findDual, setLimits, limitAt, spread, setTimes, decode, dist, bearing, parseTrip, parseResponse, snap, progress, fmtDist, sayDist, fmtTime };
   if (typeof module !== 'undefined') module.exports = api; else root.Routing = api;
 })(this);

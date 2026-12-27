@@ -6,8 +6,8 @@
   const VEHICLES = {
     '50':  { name: '50cc', costing: 'motor_scooter', speed: 28, min: 15, max: 45, avoid: true, locked: true }, // illegal on motorways
     '125': { name: '125cc', costing: 'motorcycle', speed: 55, min: 30, max: 70, avoid: true },
-    'big': { name: 'Above 125cc', costing: 'motorcycle', speed: 70, min: 30, max: 70, avoid: false },
-    'car': { name: 'Car', costing: 'auto', speed: 70, min: 30, max: 70, avoid: false },
+    'big': { name: 'Above 125cc', costing: 'motorcycle', speed: 70, fixed: true, avoid: false },
+    'car': { name: 'Car', costing: 'auto', speed: 70, fixed: true, avoid: false },
   };
   // A 125cc avoiding motorways uses moped mode too, because that rules them out completely.
   const costingFor = (id, avoid) => id === '125' && avoid ? 'motor_scooter' : VEHICLES[id].costing;

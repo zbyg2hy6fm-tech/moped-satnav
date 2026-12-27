@@ -15,11 +15,11 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 const S = {
   vehicle: R.VEHICLES[store.get('vehicle')] ? store.get('vehicle') : '50',
   speeds: store.get('speeds', {}), avoid: store.get('avoidMotorways', {}), noDual: store.get('noDual', false), muted: store.get('muted', false),
-  recent: store.get('recent', []), from: null, to: null, me: null,
+  recent: store.get('recent', []), home: store.get('home', null), from: null, to: null, me: null,
   routes: [], pick: 0, driving: false, follow: true, along: null, offCount: 0, lastReroute: 0, spoken: {},
 };
 const avoiding = () => R.VEHICLES[S.vehicle].locked || (S.avoid[S.vehicle] ?? R.VEHICLES[S.vehicle].avoid);
-const mph = () => S.speeds[S.vehicle] || R.VEHICLES[S.vehicle].speed;
+const mph = () => { const v = R.VEHICLES[S.vehicle]; return !v.fixed && S.speeds[S.vehicle] || v.speed; };
 
 /* ---------- Map ---------- */
 const map = new maplibregl.Map({ container: 'map', style: STYLE, center: [-1.8, 53], zoom: 5.3, attributionControl: false });
@@ -119,17 +119,19 @@ async function find(q, pressed) {
   return (await r.json()).map(p => { const [first, ...rest] = p.display_name.split(', '); return { name: p.name || first, detail: rest.join(', '), lat: +p.lat, lon: +p.lon }; });
 }
 function showPlaces(list, empty) {
-  $('results').replaceChildren(...list.map(p => { const li = el('li'), b = el('button', p.name); b.type = 'button'; if (p.detail) b.append(el('small', p.detail)); b.onclick = () => setPlace(active, p); li.append(b); return li; }));
-  if (!list.length && empty) $('results').append(el('li', empty));
+  const box = $(active === 'home' ? 'homeResults' : 'results');
+  box.replaceChildren(...list.map(p => { const li = el('li'), b = el('button', p.name); b.type = 'button'; if (p.detail) b.append(el('small', p.detail)); b.onclick = () => setPlace(active, p); li.append(b); return li; }));
+  if (!list.length && empty) box.append(el('li', empty));
 }
+const suggestions = () => S.home ? [S.home, ...S.recent] : S.recent;
 async function runSearch(pressed) {
   const q = $(active).value.trim(), no = ++searchNo;
-  if (q.length < 3) return showPlaces(q ? [] : S.recent);
+  if (q.length < 3) return showPlaces(q || active === 'home' ? [] : suggestions());
   try { const list = await find(q, pressed); if (no === searchNo) showPlaces(list, 'Nothing found. Try adding the town.'); }
   catch { if (no === searchNo) showPlaces([], pressed ? 'Search isn’t available. Check your signal.' : 'Press Search on the keyboard to look this up.'); }
 }
 for (const id of ['from', 'to']) {
-  $(id).onfocus = () => { active = id; clearRoutes(); $(id).select(); showPlaces(S.recent); if (!S.me) startWatch(); };
+  $(id).onfocus = () => { active = id; clearRoutes(); $(id).select(); showPlaces(suggestions()); if (!S.me) startWatch(); };
   $(id).oninput = () => { S[id] = null; clearTimeout(searchTimer); searchNo++; searchTimer = setTimeout(() => runSearch(), 350); };
 }
 $('search').onsubmit = async e => {
@@ -138,12 +140,31 @@ $('search').onsubmit = async e => {
   await runSearch(true);
 };
 function setPlace(id, p) {
+  if (id === 'home') return saveHome(p);
+  active = id;
   S[id] = p; $(id).value = p.name; showPlaces([]); searchNo++; clearTimeout(searchTimer); document.activeElement.blur();
-  if (p.name !== 'Dropped pin') { S.recent = [p, ...S.recent.filter(x => x.name !== p.name || x.detail !== p.detail)].slice(0, 5); store.set('recent', S.recent); }
+  if (p.name !== 'Dropped pin' && p.name !== 'Home') { S.recent = [p, ...S.recent.filter(x => x.name !== p.name || x.detail !== p.detail)].slice(0, 5); store.set('recent', S.recent); }
   stale = false; showTab('route');
   if (id === 'to') toMarker.setLngLat([p.lon, p.lat]).addTo(map);
   getRoutes();
 }
+
+/* ---------- Home: kept on this phone only ---------- */
+function saveHome(p) {
+  S.home = p && { name: 'Home', detail: [p.name, p.detail].filter(Boolean).join(', '), lat: p.lat, lon: p.lon };
+  store.set('home', S.home);
+  active = 'home'; searchNo++; clearTimeout(searchTimer); showPlaces([]); document.activeElement.blur(); drawHome();
+}
+function drawHome() {
+  $('home').value = S.home ? S.home.detail : ''; $('homeRemove').hidden = !S.home;
+  $('goHome').textContent = S.home ? 'Go home' : 'Add home address';
+}
+$('home').onfocus = () => { active = 'home'; $('home').select(); };
+$('home').oninput = () => { clearTimeout(searchTimer); searchNo++; searchTimer = setTimeout(() => runSearch(), 350); };
+$('homeForm').onsubmit = e => { e.preventDefault(); clearTimeout(searchTimer); active = 'home'; if ($('home').value.trim() && $('home').value !== S.home?.detail) runSearch(true); };
+$('homeRemove').onclick = () => saveHome(null);
+$('homeHere').onclick = () => { if (!S.me) { startWatch(); return toast('Still finding your location. Try again in a moment.'); } saveHome({ name: 'Saved from my location', detail: '', lat: S.me.lat, lon: S.me.lon }); };
+$('goHome').onclick = () => { if (S.home) setPlace('to', S.home); else { showTab('settings'); $('home').focus(); } };
 
 /* ---------- Routes ---------- */
 const DUAL_OK = 100; // metres: shorter than this counts as none
@@ -169,7 +190,9 @@ async function fetchRoutes(from, alternates) {
 }
 async function askRoutes(from, alternates, exclude, signal) {
   const req = R.buildRequest(from, S.to, S.vehicle, { mph: mph(), avoidMotorways: avoiding(), avoidDual: S.noDual, alternates, exclude });
-  const r = await fetch(VALHALLA + 'route?json=' + encodeURIComponent(JSON.stringify(req)), { signal });
+  const ask = () => fetch(VALHALLA + 'route?json=' + encodeURIComponent(JSON.stringify(req)), { signal });
+  let r = await ask().catch(e => { if (signal.aborted) throw e; return null; });
+  if (!r || r.status >= 500) { await new Promise(ok => setTimeout(ok, 1500)); r = await ask(); } // brief dropouts: try once more
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(), { noRoute: r.status === 400, busy: r.status === 429 });
   let list = R.parseResponse(j);
@@ -234,6 +257,8 @@ let stale = false;
 function showTab(name) {
   for (const t of ['route', 'settings']) { $('tab-' + t).setAttribute('aria-selected', t === name); $('panel-' + t).hidden = t !== name; }
   $('plan').scrollTop = 0;
+  if (active === 'home') { showPlaces([]); searchNo++; clearTimeout(searchTimer); active = 'to'; }
+  drawHome(); // drops anything half-typed
   if (name === 'route' && stale) { stale = false; getRoutes(); } // one lookup, however many settings changed
 }
 for (const t of ['route', 'settings']) $('tab-' + t).onclick = () => showTab(t);
@@ -245,10 +270,11 @@ function drawSettings() {
     b.onclick = () => { S.vehicle = id; store.set('vehicle', id); changed(); $('vehicles').querySelector('[aria-checked=true]').focus(); }; return b;
   }));
   const v = R.VEHICLES[S.vehicle];
-  $('speed').min = v.min; $('speed').max = v.max; $('speed').value = mph(); $('speedOut').textContent = mph() + ' mph';
+  $('speedRow').hidden = !!v.fixed;
+  if (!v.fixed) { $('speed').min = v.min; $('speed').max = v.max; $('speed').value = mph(); $('speedOut').textContent = mph() + ' mph'; }
   $('mway').checked = avoiding(); $('mway').disabled = !!v.locked; $('dual').checked = S.noDual;
   $('mwayNote').textContent = v.locked ? 'Always on, because 50cc mopeds aren’t allowed on motorways.' : S.vehicle === '125' ? 'Keep this on if you’re riding on L-plates.' : '';
-  $('summary').textContent = [v.name, mph() + ' mph', avoiding() && 'no motorways', S.noDual && 'no dual carriageways'].filter(Boolean).join(' · ');
+  $('summary').textContent = [v.name, !v.fixed && mph() + ' mph', avoiding() && 'no motorways', S.noDual && 'no dual carriageways'].filter(Boolean).join(' · ');
 }
 $('speed').oninput = () => { S.speeds[S.vehicle] = +$('speed').value; $('speedOut').textContent = mph() + ' mph'; };
 $('speed').onchange = () => { store.set('speeds', S.speeds); changed(); };
@@ -322,4 +348,4 @@ async function reroute() {
   } catch (e) { if (S.driving) toast(errorText(e)); }
 }
 
-drawSettings(); showPlaces(S.recent); startWatch();
+drawSettings(); drawHome(); showPlaces(S.recent); startWatch();

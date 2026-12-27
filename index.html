@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Moped satnav</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Satnav">
+<meta name="theme-color" content="#00703c">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="banner" hidden>
+  <div id="turn"></div>
+  <div><strong id="turnDist"></strong><p id="turnText"></p></div>
+</div>
+<p id="toast" role="status" hidden></p>
+<button id="locate" class="round" aria-label="Centre on my location"><svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="6"/></svg></button>
+
+<main id="plan">
+  <div id="tabs" role="tablist">
+    <button id="tab-route" role="tab" aria-selected="true" aria-controls="panel-route">Route</button>
+    <button id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings">Settings</button>
+  </div>
+  <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h2 id="vLabel">Vehicle</h2>
+    <div id="vehicles" role="radiogroup" aria-labelledby="vLabel"></div>
+    <label id="speedRow">Top speed <output id="speedOut"></output><input id="speed" type="range" step="1"></label>
+    <label id="mwayRow"><input id="mway" type="checkbox" role="switch" aria-describedby="mwayNote"> <span>Avoid motorways<small id="mwayNote"></small></span></label>
+    <label id="dualRow"><input id="dual" type="checkbox" role="switch"> Avoid dual carriageways</label>
+  </section>
+  <section id="panel-route" role="tabpanel" aria-labelledby="tab-route">
+  <button id="summary"></button>
+  <form id="search" autocomplete="off">
+    <label for="from">From</label><input id="from" type="search" placeholder="My location" enterkeyhint="search">
+    <label for="to">To</label><input id="to" type="search" placeholder="Place, address or postcode" enterkeyhint="search">
+    <button id="go" type="submit" tabindex="-1">Search</button>
+  </form>
+  <ul id="results"></ul>
+  <div id="routes"></div>
+  <button id="start" hidden>Start</button>
+  <details id="stepsBox" hidden><summary>Directions</summary><ol id="steps"></ol></details>
+  </section>
+</main>
+
+<footer id="drive" hidden>
+  <div><strong id="eta"></strong><span>arrival</span></div>
+  <div><strong id="left"></strong><span id="leftDist"></span></div>
+  <div><strong id="mph">–</strong><span>mph</span></div>
+  <button id="mute">Mute</button>
+  <button id="stop">End</button>
+</footer>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="routing.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

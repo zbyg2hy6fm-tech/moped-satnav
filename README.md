@@ -1,4 +1,4 @@
-# Moped satnav
+# RevNav
 
 A static web app: upload this folder to any HTTPS web host (GPS needs HTTPS). No build step or keys.
 On iPhone, open the address in Safari, then Share > Add to Home Screen.
@@ -20,3 +20,5 @@ Speed limits come from the route data (blank where the map has none). Fixed spee
 (OpenStreetMap, ODbL): `[lat, lon, mph]` rows, mph 0 if unknown.
 Built by `tools/build_cameras.py` from the December 2026 map. Mobile van sites and red-light-only cameras are left out, some
 cameras will be missing or out of date, and the app doesn't know which direction a camera faces.
+
+Home and saved places are kept in the phone's own storage (`localStorage`, keys starting `satnav.`; keep that prefix or people lose them).

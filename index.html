@@ -2,17 +2,17 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Moped satnav</title>
+<title>RevNav</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Satnav">
+<meta name="apple-mobile-web-app-title" content="RevNav">
 <meta name="theme-color" content="#0077b6">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div id="map"></div>
@@ -47,6 +47,11 @@
       <div id="homeBtns"><button id="homeHere" type="button">Use where I am now</button><button id="homeRemove" type="button" hidden>Remove</button></div>
       <small>Saved only on this phone. A postcode alone gets you to the street, not the door. Home shows up when you tap From or To.</small>
     </form></details>
+    <details id="savedBox"><summary>Saved places</summary>
+      <p id="savedNone">Nothing saved yet. Choose a destination, then tap Save this place.</p>
+      <ul id="savedList"></ul>
+      <small>Saved only on this phone. They show up when you tap From or To. Tap a name to change it.</small>
+    </details>
   </section>
   <section id="panel-route" role="tabpanel" aria-labelledby="tab-route">
   <div id="planTop"><button id="summary"></button><button id="cancel">Cancel</button></div>
@@ -56,6 +61,12 @@
     <button class="go" type="submit" tabindex="-1">Search</button>
   </form>
   <ul id="results" class="results"></ul>
+  <button id="save" type="button" hidden><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.200 6.200-5.600-3.100L6.400 20l1.200-6.200L3 9.500l6.300-.800z"/></svg><span></span></button>
+  <form id="saveForm" autocomplete="off" hidden>
+    <label for="saveName">Name this place</label>
+    <input id="saveName" maxlength="40" placeholder="Work, gym, Mum’s" enterkeyhint="done">
+    <button type="submit">Save</button>
+  </form>
   <div id="routes"></div>
   <button id="start" hidden>Start</button>
   <details id="stepsBox" hidden><summary>Directions</summary><ol id="steps"></ol></details>
@@ -74,8 +85,8 @@
   <button id="stop">End</button>
 </footer>
 <script src="vendor/maplibre-gl.js"></script>
-<script src="routing.js?v=5"></script>
-<script src="places.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="routing.js?v=6"></script>
+<script src="places.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

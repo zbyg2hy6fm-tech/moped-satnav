@@ -22,7 +22,7 @@ svg{display:block;width:100%;fill:none;stroke:currentColor;stroke-width:2.4;stro
 #search input,#home{width:100%;height:52px;border:2px solid transparent;border-radius:26px;padding:0 20px;background:var(--soft);-webkit-appearance:none;appearance:none}
 #search input:focus,#home:focus{border-color:var(--blue);background:#fff;outline:0}
 #search ::placeholder,#home::placeholder{color:var(--muted);opacity:1}
-body:not(.planning) :is(.planOnly,#planTop,#results,#routes,#start,#stepsBox){display:none}
+body:not(.planning) :is(.planOnly,#planTop,#results,#save,#saveForm,#routes,#start,#stepsBox){display:none}
 body:not(.planning) #search{display:block}body:not(.planning) #to{height:58px;border-radius:29px;font-size:20px;font-weight:600}
 #planTop{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:-8px 0 4px}
 #planTop button{background:none;font-size:15px;font-weight:600;color:var(--blue);padding:0;text-align:left;min-height:44px}#cancel{flex:none;color:var(--muted)!important}
@@ -30,6 +30,7 @@ body:not(.planning) #search{display:block}body:not(.planning) #to{height:58px;bo
 .results button{width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:9px 4px;font-weight:600;overflow-wrap:anywhere}
 .results small,.route small{display:block;color:var(--muted);font-size:14px;font-weight:400}
 .results .far{float:right;margin-left:12px;color:var(--muted);font-size:14px;font-weight:400}
+.results .star{color:var(--blue);margin-right:6px}
 .results .more{color:var(--blue);border:0}
 .route{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;text-align:left;background:var(--soft);border:2px solid transparent;border-radius:20px;padding:10px 16px;margin-top:8px}
 .route[aria-pressed=true]{border-color:var(--blue);background:var(--sky)}
@@ -37,6 +38,12 @@ body:not(.planning) #search{display:block}body:not(.planning) #to{height:58px;bo
 #start{width:100%;margin-top:10px;min-height:58px;border-radius:29px;background:var(--blue);color:#fff;font-size:21px;font-weight:700;position:sticky;bottom:4px}
 #plan summary{min-height:44px;line-height:44px;cursor:pointer}
 #steps{margin:0;padding-left:28px}#steps li{padding:7px 0;border-bottom:1px solid var(--line)}#steps small{color:var(--muted);margin-left:6px}
+
+#save{display:flex;align-items:center;gap:8px;background:none;color:var(--blue);font-weight:600;padding:0 4px;margin-top:4px}#save svg{width:22px}#save.on svg{fill:currentColor}
+#saveForm{display:grid;grid-template-columns:1fr auto;gap:6px 8px;margin-top:8px}#saveForm label{grid-column:1/3;color:var(--muted);font-size:15px}
+#saveName,#savedList input{width:100%;height:48px;border:2px solid transparent;border-radius:24px;padding:0 18px;background:var(--soft);-webkit-appearance:none;appearance:none}
+:is(#saveName,#savedList input):focus{border-color:var(--blue);background:#fff;outline:0}#saveName::placeholder{color:var(--muted);opacity:1}
+#saveForm button{background:var(--blue);color:#fff;font-weight:700;padding:0 22px}
 
 /* settings */
 #panel-settings h2{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 8px}
@@ -51,6 +58,10 @@ body:not(.planning) #search{display:block}body:not(.planning) #to{height:58px;bo
 #mwayNote{display:block;color:var(--muted);font-size:14px;line-height:1.3}
 #homeForm{padding-bottom:10px}#homeForm small{display:block;color:var(--muted);font-size:14px;margin-top:8px}
 #homeBtns{display:flex;gap:8px;margin-top:8px}#homeBtns button{background:var(--soft);font-weight:600;font-size:15px;padding:0 16px}
+
+#savedBox{border-top:1px solid var(--line);padding-bottom:10px}#savedBox p{margin:0 0 8px}#savedBox small{display:block;color:var(--muted);font-size:14px;margin-top:8px}
+#savedList{list-style:none;margin:0;padding:0}#savedList li{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:6px 0}#savedList input{font-weight:600}
+#savedList button{background:var(--soft);font-weight:600;font-size:15px;padding:0 16px}#savedList small{margin:2px 18px 0;grid-column:1/3}
 
 /* floating speed, limit and location */
 #float{position:fixed;z-index:2;left:14px;right:14px;bottom:calc(var(--sheet) + 16px);display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}

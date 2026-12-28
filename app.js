@@ -15,7 +15,7 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 const S = {
   vehicle: R.VEHICLES[store.get('vehicle')] ? store.get('vehicle') : '50',
   speeds: store.get('speeds', {}), avoid: store.get('avoidMotorways', {}), noDual: store.get('noDual', false), muted: store.get('muted', false),
-  recent: store.get('recent', []), home: store.get('home', null), from: null, to: null, me: null,
+  recent: store.get('recent', []), home: store.get('home', null), saved: store.get('saved', []), from: null, to: null, me: null,
   routes: [], pick: 0, driving: false, follow: true, along: null, offCount: 0, lastReroute: 0, spoken: {},
 };
 const avoiding = () => R.VEHICLES[S.vehicle].locked || (S.avoid[S.vehicle] ?? R.VEHICLES[S.vehicle].avoid);
@@ -187,18 +187,23 @@ async function fullSearch(q) {
 const miles = p => { const h = here(); return h ? R.fmtDist(R.dist([h.lon, h.lat], [p.lon, p.lat])) : ''; };
 function showPlaces(list, empty) {
   const box = $(active === 'home' ? 'homeResults' : 'results');
-  box.replaceChildren(...list.map(p => { const li = el('li'), b = el('button', p.name); b.dataset.name = p.name; b.type = 'button'; b.append(el('span', miles(p), 'far')); if (p.detail) b.append(el('small', p.detail)); b.onclick = () => setPlace(active, p); li.append(b); return li; }));
+  box.replaceChildren(...list.map(p => { const li = el('li'), b = el('button', p.name); b.dataset.name = p.name; b.type = 'button'; if (p.saved) b.prepend(el('span', '★', 'star')); b.append(el('span', miles(p), 'far')); if (p.detail) b.append(el('small', p.detail)); b.onclick = () => setPlace(active, p); li.append(b); return li; }));
   if (!list.length && empty) box.append(el('li', empty));
 }
-const suggestions = () => S.home ? [S.home, ...S.recent] : S.recent;
-// Home only appears here, while choosing a place.
+const samePlace = (a, b) => Math.abs(a.lat - b.lat) < 2e-4 && Math.abs(a.lon - b.lon) < 3e-4; // about 20 m
+const suggestions = () => [...S.home ? [S.home] : [], ...S.saved, ...S.recent.filter(r => !S.saved.some(p => samePlace(p, r)))];
+// Home and saved places only appear here, while choosing a place.
 const homeMatches = q => S.home && active !== 'home' && ('home'.startsWith(q) || Places.norm(S.home.detail).startsWith(q)) ? [S.home] : [];
+const savedMatches = q => active === 'home' ? [] : S.saved.filter(p => (' ' + Places.norm(p.name)).includes(' ' + q) || Places.norm(p.detail).startsWith(q));
 async function runSearch(pressed) {
   const q = $(active).value.trim(), no = ++searchNo;
   if (q.length < 2) return showPlaces(q || active === 'home' ? [] : suggestions());
   try {
     let list = await postcode(q);
-    if (!list) list = pressed ? await fullSearch(q) : [...homeMatches(Places.norm(q)), ...await Places.suggest(q, here())];
+    if (!list) {
+      const key = Places.norm(q), mine = key ? [...homeMatches(key), ...savedMatches(key)] : [];
+      list = pressed ? [...mine, ...await fullSearch(q)] : [...mine, ...await Places.suggest(q, here()).catch(() => [])];
+    }
     if (no !== searchNo) return;
     showPlaces(list, pressed ? 'Nothing found. Try adding the town.' : '');
     if (!pressed) offerFullSearch(q);
@@ -225,7 +230,7 @@ function setPlace(id, p) {
   document.body.classList.add('planning');
   active = id;
   S[id] = p; $(id).value = p.name; showPlaces([]); searchNo++; clearTimeout(searchTimer); document.activeElement.blur();
-  if (p.name !== 'Dropped pin' && p.name !== 'Home') { S.recent = [p, ...S.recent.filter(x => x.name !== p.name || x.detail !== p.detail)].slice(0, 5); store.set('recent', S.recent); }
+  if (p.name !== 'Dropped pin' && p !== S.home && !p.saved) { S.recent = [p, ...S.recent.filter(x => x.name !== p.name || x.detail !== p.detail)].slice(0, 5); store.set('recent', S.recent); }
   stale = false; showTab('route');
   if (id === 'to') toMarker.setLngLat([p.lon, p.lat]).addTo(map);
   getRoutes();
@@ -237,6 +242,40 @@ function cancelPlan() {
   if (S.me) map.easeTo({ center: [S.me.lon, S.me.lat], zoom: 15, bearing: 0, pitch: 0 });
 }
 $('cancel').onclick = cancelPlan;
+
+/* ---------- Saved places: kept on this phone only ---------- */
+const keepSaved = () => { store.set('saved', S.saved); drawSaved(); };
+const fullDetail = p => [p.name !== 'Dropped pin' && p.name, p.detail].filter(Boolean).join(', ');
+// The button under From and To. Hidden while a place is still being chosen.
+function drawSave(show) {
+  $('saveForm').hidden = true; $('save').hidden = !show || !S.to || S.to === S.home; if ($('save').hidden) return;
+  const p = S.saved.find(x => samePlace(x, S.to));
+  $('save').classList.toggle('on', !!p); $('save').lastElementChild.textContent = p ? `Saved as ${p.name}` : 'Save this place';
+}
+$('save').onclick = () => {
+  if (S.saved.some(x => samePlace(x, S.to))) { showTab('settings'); $('savedBox').open = true; return $('savedBox').scrollIntoView(); }
+  $('save').hidden = true; $('saveForm').hidden = false;
+  $('saveName').value = S.to.name === 'Dropped pin' ? '' : S.to.name; $('saveName').focus(); $('saveName').select();
+};
+$('saveForm').onsubmit = e => {
+  e.preventDefault(); if (!S.to) return;
+  const name = $('saveName').value.trim() || (S.to.name === 'Dropped pin' ? 'Saved place' : S.to.name);
+  const detail = name === S.to.name ? S.to.detail : fullDetail(S.to);
+  S.saved.push({ name, detail, lat: S.to.lat, lon: S.to.lon, saved: true });
+  document.activeElement.blur(); keepSaved(); drawSave(true);
+};
+function drawSaved() {
+  $('savedNone').hidden = !!S.saved.length;
+  $('savedList').replaceChildren(...S.saved.map(p => {
+    const li = el('li'), i = el('input'), b = el('button', 'Remove'); i.value = p.name; i.maxLength = 40; i.enterKeyHint = 'done';
+    i.setAttribute('aria-label', 'Name'); b.type = 'button'; b.setAttribute('aria-label', 'Remove ' + p.name);
+    i.onchange = () => { p.name = i.value.trim() || p.name; if (S.to && samePlace(S.to, p)) drawSave(true); keepSaved(); };
+    i.onkeydown = e => { if (e.key === 'Enter') i.blur(); };
+    b.onclick = () => { S.saved = S.saved.filter(x => x !== p); keepSaved(); if (S.to) drawSave(true); };
+    li.append(i, b); if (p.detail) li.append(el('small', p.detail)); return li;
+  }));
+}
+drawSaved();
 
 /* ---------- Home: kept on this phone only ---------- */
 function saveHome(p) {
@@ -309,11 +348,12 @@ async function addTimes(route, req, signal) {
   } catch { route.rough = true; }
 }
 const errorText = e => e.noRoute ? 'No route found for this vehicle between those places.' : e.busy ? 'The free route service is busy. Try again in a minute.' : 'Couldn’t reach the route service. Check your signal.';
-function clearRoutes() { S.routes = []; routeNo++; $('routes').replaceChildren(); $('start').hidden = $('stepsBox').hidden = true; drawRoutes(); }
+function clearRoutes() { drawSave(false); S.routes = []; routeNo++; $('routes').replaceChildren(); $('start').hidden = $('stepsBox').hidden = true; drawRoutes(); }
 let routeNo = 0;
 async function getRoutes() {
   clearRoutes();
   if (!S.to) return;
+  drawSave(true);
   const typed = $('from').value.trim();
   if (typed && !S.from) return toast('Pick your start point from the list.');
   const from = S.from || S.me;

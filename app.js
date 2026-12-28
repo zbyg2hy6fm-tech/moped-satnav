@@ -302,7 +302,7 @@ async function addTimes(route, req, signal) {
         r = await ask().catch(e => { if (signal.aborted) throw e; return null; });
       }
       if (!r?.ok) throw 0;
-      for (const e of (await r.json()).edges) edges.push({ ...e, begin: e.begin_shape_index + piece.from, end: e.end_shape_index + piece.from });
+      edges.push(...R.joinEdges(route, piece, (await r.json()).edges));
     }
     R.findDual(route, edges); R.setLimits(route, edges);
     R.setTimes(route, edges, top);

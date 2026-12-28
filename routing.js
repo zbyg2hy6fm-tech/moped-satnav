@@ -85,6 +85,15 @@
     return { shape: piece.shape, shape_match: 'edge_walk', costing: c, costing_options: routeOpts, units: 'miles',
       filters: { action: 'include', attributes: ['edge.length', 'edge.speed', 'edge.speed_limit', 'edge.road_class', 'edge.density', 'edge.traffic_signal', 'edge.roundabout', 'edge.use', 'edge.traversability', 'edge.begin_shape_index', 'edge.end_shape_index'] } };
   }
+  /* Places a piece's roads on the whole route. The service sometimes ends the last road one point
+     too late (past the end of the route, which made the time NaN) or one too early (a gap). */
+  function joinEdges(route, piece, edges) {
+    const last = piece.from + piece.shape.length - 1;
+    const out = edges.map(e => ({ ...e, begin: e.begin_shape_index + piece.from, end: Math.min(e.end_shape_index + piece.from, last) })).filter(e => e.end > e.begin);
+    const z = out[out.length - 1];
+    if (z && z.end < last && last < route.line.length - 1 && route.cum[last] - route.cum[z.end] < 100) z.end = last;
+    return out;
+  }
   function edgeSpeed(e, top) {
     if (e.use === 'ferry' || e.use === 'rail_ferry') return e.speed;
     const limit = e.speed_limit > 0 ? e.speed_limit : LIMIT[e.road_class] || 30;
@@ -144,7 +153,7 @@
     // The last few metres to the destination can be missing from the road details.
     let end = t.length - 1; while (t[end] == null) end--;
     if (route.length - route.cum[end] < 100) for (let i = end + 1; i < t.length; i++) t[i] = now + (route.cum[i] - route.cum[end]) / 4;
-    if (t.some(x => x == null)) throw new Error('road details incomplete');
+    if (t.length !== route.line.length || !Array.from(t).every(x => Number.isFinite(x))) throw new Error('road details incomplete');
     let extra = 0; const turns = new Set(route.steps.filter(s => [10, 11, 12, 13, 14, 15].includes(s.type)).map(s => s.beginIdx));
     route.clock = t.map((x, i) => x + (extra += turns.has(i) ? DELAY.turn : 0));
     route.time = route.clock[t.length - 1];
@@ -205,6 +214,6 @@
     return m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + m % 60 + ' min' : '');
   }
 
-  const api = { MPH, VEHICLES, buildRequest, pieces, traceRequest, findDual, setLimits, limitAt, spread, setTimes, decode, dist, bearing, parseTrip, parseResponse, snap, progress, fmtDist, sayDist, fmtTime };
+  const api = { MPH, VEHICLES, buildRequest, pieces, traceRequest, joinEdges, findDual, setLimits, limitAt, spread, setTimes, decode, dist, bearing, parseTrip, parseResponse, snap, progress, fmtDist, sayDist, fmtTime };
   if (typeof module !== 'undefined') module.exports = api; else root.Routing = api;
 })(this);
